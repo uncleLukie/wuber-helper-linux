@@ -22,7 +22,9 @@ jobs:
       - name: Compare with WuberAddon/wuber-helper
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           git remote add upstream https://github.com/WuberAddon/wuber-helper.git
           git fetch upstream main
           behind=$(git rev-list --count HEAD..upstream/main)
@@ -36,7 +38,7 @@ jobs:
           Checked from ${GITHUB_SHA}.
           EOF
           )
-          number=$(gh issue list --state open --search "$title in:title" --json number,title --jq ".[] | select(.title==\"$title\") | .number" | head -n1)
+          number=$(gh issue list --state open --limit 100 --json number,title --jq ".[] | select(.title==\"$title\") | .number" | head -n1)
           if [[ -z "$number" ]]; then
             gh issue create --title "$title" --body "$body"
           else

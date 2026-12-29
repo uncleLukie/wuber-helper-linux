@@ -230,7 +230,7 @@ public sealed class LinuxDiscoveryTests : IDisposable
     public void ToUnixPath_NeedsADriveLetter()
     {
         Assert.Null(LinuxInstalls.ToUnixPath("/p", "Wow.exe"));
-        Assert.Equal(Path.Combine("/p", "dosdevices", "e:", "WoW", "Wow.exe"), LinuxInstalls.ToUnixPath("/p", @"E:\WoW\Wow.exe"));
+        Assert.Equal("/p/dosdevices/e:/WoW/Wow.exe", LinuxInstalls.ToUnixPath("/p", @"E:\WoW\Wow.exe"));
     }
 
     [Fact]

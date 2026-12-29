@@ -363,11 +363,15 @@ public static partial class LinuxInstalls
             return null;
         string drive = char.ToLowerInvariant(windowsPath[0]) + ":";
         string rest = windowsPath[3..].Replace('\\', '/').TrimEnd('/');
-        string driveFolder = Path.Combine(prefix, "dosdevices", drive);
+        string driveFolder = JoinUnix(JoinUnix(prefix, "dosdevices"), drive);
         // A prefix that was copied without its dosdevices links still has drive_c.
-        if (drive == "c:" && !Directory.Exists(driveFolder)) driveFolder = Path.Combine(prefix, "drive_c");
-        return rest.Length == 0 ? driveFolder : Path.Combine(driveFolder, rest);
+        if (drive == "c:" && !Directory.Exists(driveFolder)) driveFolder = JoinUnix(prefix, "drive_c");
+        return rest.Length == 0 ? driveFolder : JoinUnix(driveFolder, rest);
     }
+
+    // Wine paths stay Unix paths even when the Core tests run on Windows, where Path.Combine treats "e:" as a drive.
+    private static string JoinUnix(string left, string right) =>
+        left.TrimEnd('/', '\\') + "/" + right.TrimStart('/', '\\').Replace('\\', '/');
 
     private static string[] ChildDirectories(string? folder)
     {
