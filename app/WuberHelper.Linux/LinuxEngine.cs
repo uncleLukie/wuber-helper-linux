@@ -30,7 +30,8 @@ internal sealed class LinuxEngine : IDisposable
         if (Settings.Characters.Count > 0) AttachWatcher();
     }
 
-    public UpdateNotice CreateUpdateNotice() => new(_client, Settings, SaveSettings);
+    public LinuxReleaseNotice CreateUpdateNotice() =>
+        new(new HttpClient { Timeout = TimeSpan.FromSeconds(15) }, Settings, SaveSettings, Program.GetLinuxReleaseTag());
 
     public void AttachWatcher()
     {

@@ -4,3 +4,7 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+packaging/aur/*.pkg.tar*
+packaging/aur/src/
+packaging/aur/pkg/
+packaging/aur/.SRCINFO

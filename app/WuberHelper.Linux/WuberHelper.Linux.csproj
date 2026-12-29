@@ -7,7 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RollForward>LatestMajor</RollForward>
     <ApplicationTitle>Wuber Helper</ApplicationTitle>
+    <AssemblyName>wuber-helper</AssemblyName>
     <Version>1.1.7</Version>
+    <LinuxReleaseTag Condition="'$(LinuxReleaseTag)' == ''"></LinuxReleaseTag>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
@@ -24,6 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="LinuxReleaseTag" Value="$(LinuxReleaseTag)" />
     <ProjectReference Include="..\WuberHelper.Core\WuberHelper.Core.csproj" />
   </ItemGroup>
 

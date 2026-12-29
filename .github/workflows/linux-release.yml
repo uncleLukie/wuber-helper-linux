@@ -1,0 +1,106 @@
+name: Linux release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run Core tests
+        run: dotnet test app/WuberHelper.Core.Tests/WuberHelper.Core.Tests.csproj
+
+  build:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-latest
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Determine release names
+        run: |
+          version=$(grep -oPm1 '(?<=<Version>)[^<]+' app/WuberHelper.Linux/WuberHelper.Linux.csproj)
+          short=${GITHUB_SHA::7}
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "SHORT=$short" >> "$GITHUB_ENV"
+          echo "TAG=linux-${version}-${short}" >> "$GITHUB_ENV"
+          echo "ASSET=WuberHelper-linux-${version}-${short}-${{ matrix.rid }}.tar.gz" >> "$GITHUB_ENV"
+      - name: Publish self-contained Helper
+        run: >
+          dotnet publish app/WuberHelper.Linux/WuberHelper.Linux.csproj
+          -c Release -r ${{ matrix.rid }} --self-contained
+          -p:PublishSingleFile=false
+          -p:Version=${{ env.VERSION }}
+          -p:LinuxReleaseTag=${{ env.TAG }}
+          -p:DebugType=None
+          -p:DebugSymbols=false
+          -p:ContinuousIntegrationBuild=true
+          -o publish
+      - name: Smoke-test --version
+        run: test "$(publish/wuber-helper --version)" = "${{ env.VERSION }}"
+      - name: Package tarball
+        run: |
+          mkdir -p stage
+          cp -a publish/. stage/
+          cp packaging/wuber-helper.png packaging/wuber-helper.desktop install.sh LICENSE stage/
+          tar -C stage -czf "${{ env.ASSET }}" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.rid }}
+          path: ${{ env.ASSET }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Determine release names
+        run: |
+          version=$(grep -oPm1 '(?<=<Version>)[^<]+' app/WuberHelper.Linux/WuberHelper.Linux.csproj)
+          short=${GITHUB_SHA::7}
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=linux-${version}-${short}" >> "$GITHUB_ENV"
+      - name: Write checksums
+        run: |
+          cp install.sh dist/install.sh
+          (cd dist && sha256sum WuberHelper-*.tar.gz install.sh > SHA256SUMS)
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(cat <<EOF
+          Linux build of Wuber Helper ${VERSION} from ${GITHUB_SHA}.
+
+          Install:
+          curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | bash
+
+          Or download the tarball for this PC, unpack it, and run ./wuber-helper.
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "Wuber Helper ${TAG}" --notes "$notes" --latest
+          fi

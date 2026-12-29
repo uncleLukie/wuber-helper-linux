@@ -1,0 +1,53 @@
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare with WuberAddon/wuber-helper
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git remote add upstream https://github.com/WuberAddon/wuber-helper.git
+          git fetch upstream main
+          behind=$(git rev-list --count HEAD..upstream/main)
+          ahead=$(git rev-list --count upstream/main..HEAD)
+          title='Upstream Wuber Helper sync'
+          body=$(cat <<EOF
+          @uncleLukie this fork is **${behind}** commit(s) behind [WuberAddon/wuber-helper](https://github.com/WuberAddon/wuber-helper) \`main\`, and **${ahead}** commit(s) ahead.
+
+          Compare: https://github.com/uncleLukie/wuber-helper-linux/compare/main...WuberAddon:wuber-helper:main
+
+          Checked from ${GITHUB_SHA}.
+          EOF
+          )
+          number=$(gh issue list --state open --search "$title in:title" --json number,title --jq ".[] | select(.title==\"$title\") | .number" | head -n1)
+          if [[ -z "$number" ]]; then
+            gh issue create --title "$title" --body "$body"
+          else
+            old=$(gh issue view "$number" --json body --jq .body)
+            gh issue edit "$number" --body "$body"
+            if [[ "$behind" != 0 && "$old" != "$body" ]]; then
+              gh issue comment "$number" --body "@uncleLukie upstream moved: this fork is ${behind} commit(s) behind and ${ahead} ahead."
+            fi
+          fi
+          if [[ "$behind" == 0 ]]; then
+            echo "Up to date with upstream."
+          else
+            echo "Behind upstream by ${behind} commit(s)."
+          fi

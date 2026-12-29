@@ -550,7 +550,7 @@ public partial class MainWindow : Window
 
     private static void OpenUrl(string url)
     {
-        if (!HelperSettings.IsAllowedWuberUrl(url)) return;
+        if (!HelperSettings.IsAllowedWuberUrl(url) && !LinuxReleaseNotice.IsAllowedReleaseUrl(url)) return;
         try
         {
             Process.Start(new ProcessStartInfo("xdg-open", url) { UseShellExecute = false });

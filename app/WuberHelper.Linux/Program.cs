@@ -73,6 +73,16 @@ internal static class Program
         Console.Error.WriteLine(ex);
     }
 
+    internal static string? GetLinuxReleaseTag()
+    {
+        foreach (AssemblyMetadataAttribute meta in typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+        {
+            if (meta.Key == "LinuxReleaseTag" && !string.IsNullOrWhiteSpace(meta.Value))
+                return meta.Value;
+        }
+        return null;
+    }
+
     internal static string GetDisplayVersion()
     {
         var asm = typeof(Program).Assembly;

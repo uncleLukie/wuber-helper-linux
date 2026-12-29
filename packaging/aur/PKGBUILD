@@ -1,0 +1,53 @@
+# Maintainer: uncleLukie <sensator at gmail dot com>
+pkgname=wuber-helper
+pkgver=1.1.7
+pkgrel=1
+pkgdesc='Tray app that shares the Wuber list with the Wuber World of Warcraft addon'
+arch=('x86_64')
+url='https://github.com/uncleLukie/wuber-helper-linux'
+license=('GPL-3.0-only')
+depends=(
+  'dotnet-runtime-10.0'
+  'fontconfig'
+  'freetype2'
+  'glibc'
+  'gcc-libs'
+  'icu'
+  'libice'
+  'libsm'
+  'libx11'
+)
+makedepends=('dotnet-sdk-10.0')
+options=('!strip')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "wuber-helper-linux-$pkgver"
+  dotnet publish app/WuberHelper.Linux/WuberHelper.Linux.csproj \
+    -c Release \
+    -r linux-x64 \
+    --self-contained false \
+    -p:Version="$pkgver" \
+    -p:DebugType=None \
+    -p:DebugSymbols=false \
+    -p:ContinuousIntegrationBuild=true \
+    -o "$srcdir/publish"
+}
+
+check() {
+  "$srcdir/publish/wuber-helper" --version | grep -qx "$pkgver"
+}
+
+package() {
+  cd "wuber-helper-linux-$pkgver"
+  install -dm755 "$pkgdir/usr/lib/$pkgname"
+  cp -a "$srcdir/publish/." "$pkgdir/usr/lib/$pkgname/"
+  find "$pkgdir/usr/lib/$pkgname" -name '*.pdb' -delete
+  chmod 755 "$pkgdir/usr/lib/$pkgname/wuber-helper"
+  install -dm755 "$pkgdir/usr/bin"
+  ln -s "/usr/lib/$pkgname/wuber-helper" "$pkgdir/usr/bin/wuber-helper"
+  install -Dm644 packaging/wuber-helper.desktop "$pkgdir/usr/share/applications/wuber-helper.desktop"
+  install -Dm644 packaging/wuber-helper.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/wuber-helper.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

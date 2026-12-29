@@ -13,7 +13,7 @@ public partial class App : Application
     private MainWindow? _window;
     private DispatcherTimer? _timer;
     private PollSchedule? _schedule;
-    private UpdateNotice? _updates;
+    private LinuxReleaseNotice? _updates;
     private bool _polling;
     private DateTimeOffset _viewRefreshedAt;
     private NativeMenuItem? _pauseItem;

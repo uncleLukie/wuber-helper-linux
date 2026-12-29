@@ -33,7 +33,9 @@ internal static class Autostart
             "Name=Wuber Helper\n" +
             "Comment=Keeps the Wuber list up to date\n" +
             $"Exec=\"{exe}\"\n" +
+            "Icon=wuber-helper\n" +
             "Terminal=false\n" +
+            "Categories=Game;\n" +
             "X-GNOME-Autostart-enabled=true\n");
     }
 }

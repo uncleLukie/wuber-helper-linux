@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Wuber Helper
+Comment=Keeps the Wuber list up to date
+Exec=wuber-helper
+Icon=wuber-helper
+Terminal=false
+Categories=Game;
+Keywords=wow;warcraft;wuber;
+StartupNotify=true
