@@ -88,6 +88,8 @@ public class FetchTimingTests
 
     [Theory]
     [InlineData("Wow", true)]
+    [InlineData("Wow.exe", true)]
+    [InlineData(@"C:\WoW\_forever_\Wow.exe", true)]
     [InlineData("WowClassic", true)]
     [InlineData("WowUp", false)]
     [InlineData("WuberHelper", false)]

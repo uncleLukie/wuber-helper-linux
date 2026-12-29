@@ -34,8 +34,13 @@ internal static class Program
             if (args[i] == "--settings") SettingsPath = args[i + 1];
         }
 
-        if (!SingleInstance.TryAcquire()) return 0;
+        if (!SingleInstance.TryAcquire())
+        {
+            SingleInstance.RequestShow();
+            return 0;
+        }
 
+        SingleInstance.ClearShowRequest();
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             LogCrash(e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString() ?? "Unknown error"));
         try
@@ -85,18 +90,48 @@ internal static class SingleInstance
 {
     private static FileStream? _lock;
 
+    internal static string DataFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WuberHelper");
+
+    internal static string ShowRequest => Path.Combine(DataFolder, "show-window");
+
     public static bool TryAcquire()
     {
         try
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WuberHelper");
-            Directory.CreateDirectory(dir);
-            _lock = new FileStream(Path.Combine(dir, "helper.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            Directory.CreateDirectory(DataFolder);
+            _lock = new FileStream(Path.Combine(DataFolder, "helper.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             return true;
         }
         catch (IOException)
         {
             return false;
         }
+    }
+
+    /// <summary>A second start, used when there is no tray icon, asks the running Helper to show its window.</summary>
+    public static void RequestShow()
+    {
+        try
+        {
+            Directory.CreateDirectory(DataFolder);
+            File.WriteAllText(ShowRequest, string.Empty);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    public static void ClearShowRequest()
+    {
+        try { File.Delete(ShowRequest); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    public static bool TakeShowRequest()
+    {
+        if (!File.Exists(ShowRequest)) return false;
+        ClearShowRequest();
+        return true;
     }
 }

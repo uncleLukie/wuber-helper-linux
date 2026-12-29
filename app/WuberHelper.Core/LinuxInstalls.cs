@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace WuberHelper.Core;
 
 /// <summary>
-/// World of Warcraft folders inside Wine, Proton, Steam, Lutris, Bottles and Heroic prefixes.
+/// World of Warcraft folders inside Wine, Proton, Steam, Lutris, Bottles, Heroic and other prefixes.
 /// Linux players do not have the Windows registry or Program Files path the Windows Helper uses.
 /// </summary>
 public static partial class LinuxInstalls
@@ -17,6 +17,26 @@ public static partial class LinuxInstalls
         "World of Warcraft",
     ];
 
+    // Folders that hold one prefix per game or bottle, below the home folder.
+    private static readonly string[] PrefixHolders =
+    [
+        "Games",
+        "Faugus",
+        ".local/share/wineprefixes",
+        ".PlayOnLinux/wineprefix",
+        ".cxoffice",
+        ".local/share/bottles/bottles",
+        ".var/app/com.usebottles.bottles/data/bottles/bottles",
+    ];
+
+    private static readonly string[] LutrisGameConfigs =
+    [
+        ".config/lutris/games",
+        ".local/share/lutris/games",
+        ".var/app/net.lutris.Lutris/config/lutris/games",
+        ".var/app/net.lutris.Lutris/data/lutris/games",
+    ];
+
     [GeneratedRegex("\"path\"\\s+\"([^\"]+)\"", RegexOptions.CultureInvariant)]
     private static partial Regex LibraryPathRegex();
 
@@ -24,9 +44,11 @@ public static partial class LinuxInstalls
     public static IReadOnlyList<string> InstallRoots(
         string? home = null,
         Func<string, string?>? env = null,
-        IEnumerable<string>? extraSteamLibraries = null)
+        IEnumerable<string>? extraSteamLibraries = null,
+        IEnumerable<(string? Prefix, string ExePath)>? runningGames = null)
     {
         env ??= Environment.GetEnvironmentVariable;
+        bool live = home is null;
         home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var roots = new List<string>();
@@ -44,26 +66,54 @@ public static partial class LinuxInstalls
             roots.Add(full);
         }
 
+        void AddExeFolder(string? prefix, string exePath)
+        {
+            if (string.IsNullOrWhiteSpace(exePath)) return;
+            if (!string.IsNullOrWhiteSpace(prefix) && ToUnixPath(prefix, exePath) is string mapped)
+            {
+                AddWow(mapped);
+                AddWow(Path.GetDirectoryName(mapped));
+                return;
+            }
+            if (exePath.StartsWith('/') && (File.Exists(exePath) || Directory.Exists(exePath)))
+            {
+                AddWow(exePath);
+                AddWow(Path.GetDirectoryName(exePath));
+            }
+        }
+
         void AddPrefix(string? prefix)
         {
             if (string.IsNullOrWhiteSpace(prefix)) return;
             AddWow(prefix);
             foreach (string relative in WowRelative)
                 AddWow(Path.Combine(prefix, relative));
+            if (RegistryInstallPath(prefix) is string registered && ToUnixPath(prefix, registered) is string folder)
+            {
+                AddWow(folder);
+                AddWow(Path.GetDirectoryName(folder));
+            }
             ScanWineDrive(prefix, AddWow);
+            ScanDosDevices(prefix, AddWow);
         }
 
         void AddContainer(string? dir)
         {
             AddPrefix(dir);
-            string[] children;
-            try
+            foreach (string child in ChildDirectories(dir))
             {
-                if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return;
-                children = Directory.GetDirectories(dir);
+                AddPrefix(child);
+                foreach (string nested in ChildDirectories(child))
+                    AddPrefix(nested);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
-            foreach (string child in children) AddPrefix(child);
+        }
+
+        runningGames ??= live && OperatingSystem.IsLinux() ? GameProcess.RunningUnderWine() : [];
+        foreach ((string? prefix, string exe) in runningGames)
+        {
+            string resolved = string.IsNullOrWhiteSpace(prefix) ? Path.Combine(home, ".wine") : prefix;
+            AddExeFolder(resolved, exe);
+            AddPrefix(resolved);
         }
 
         AddPrefix(env("WUBER_WOW_ROOT"));
@@ -92,17 +142,10 @@ public static partial class LinuxInstalls
                     AddCompatData(library, AddPrefix);
             }
 
-            AddBottles(Path.Combine(home, ".local", "share", "bottles", "bottles"), AddPrefix);
-            AddBottles(Path.Combine(home, ".var", "app", "com.usebottles.bottles", "data", "bottles", "bottles"), AddPrefix);
-            AddContainer(Path.Combine(home, "Games"));
+            foreach (string holder in PrefixHolders)
+                AddContainer(Path.Combine(home, holder));
             AddLutris(home, AddPrefix);
             AddHeroic(home, AddPrefix);
-            string flatpakSteam = Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam");
-            if (Directory.Exists(flatpakSteam))
-            {
-                foreach (string library in SteamLibraries(RealPath(flatpakSteam), extraSteamLibraries))
-                    AddCompatData(library, AddPrefix);
-            }
         }
 
         return roots;
@@ -113,6 +156,8 @@ public static partial class LinuxInstalls
         yield return Path.Combine(home, ".local", "share", "Steam");
         yield return Path.Combine(home, ".steam", "steam");
         yield return Path.Combine(home, ".steam", "root");
+        yield return Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam");
+        yield return Path.Combine(home, "snap", "steam", "common", ".local", "share", "Steam");
         string? steamDir = env("STEAM_DIR") ?? env("STEAM_COMPAT_CLIENT_INSTALL_PATH");
         if (!string.IsNullOrWhiteSpace(steamDir)) yield return steamDir;
     }
@@ -153,41 +198,18 @@ public static partial class LinuxInstalls
     private static void AddCompatData(string library, Action<string?> addPrefix)
     {
         string compat = Path.Combine(library, "steamapps", "compatdata");
-        string[] apps;
-        try
-        {
-            if (!Directory.Exists(compat)) return;
-            apps = Directory.GetDirectories(compat);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
-
-        foreach (string app in apps)
+        foreach (string app in ChildDirectories(compat))
         {
             addPrefix(Path.Combine(app, "pfx"));
             addPrefix(app);
         }
     }
 
-    private static void AddBottles(string bottlesRoot, Action<string?> addPrefix)
-    {
-        string[] bottles;
-        try
-        {
-            if (!Directory.Exists(bottlesRoot)) return;
-            bottles = Directory.GetDirectories(bottlesRoot);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
-        foreach (string bottle in bottles) addPrefix(bottle);
-    }
-
     private static void AddLutris(string home, Action<string?> addPrefix)
     {
-        foreach (string dir in new[]
+        foreach (string relative in LutrisGameConfigs)
         {
-            Path.Combine(home, ".local", "share", "lutris", "games"),
-            Path.Combine(home, ".config", "lutris", "games"),
-        })
-        {
+            string dir = Path.Combine(home, relative);
             string[] files;
             try
             {
@@ -199,7 +221,7 @@ public static partial class LinuxInstalls
             foreach (string file in files)
             {
                 foreach (string hint in ReadLutrisHints(file))
-                    addPrefix(hint);
+                    addPrefix(ExpandHome(hint, home));
             }
         }
     }
@@ -231,9 +253,9 @@ public static partial class LinuxInstalls
         foreach (string exe in exes)
         {
             string path = exe;
-            if (!Path.IsPathRooted(path) && !string.IsNullOrWhiteSpace(prefix) && prefix != "$GAMEDIR")
+            if (!Path.IsPathRooted(path) && !path.StartsWith("~/") && !string.IsNullOrWhiteSpace(prefix) && prefix != "$GAMEDIR")
                 path = Path.Combine(prefix, path);
-            if (!Path.IsPathRooted(path)) continue;
+            if (!Path.IsPathRooted(path) && !path.StartsWith("~/")) continue;
             hints.Add(path);
             string? dir = Path.GetDirectoryName(path);
             for (int i = 0; i < 6 && !string.IsNullOrEmpty(dir); i++)
@@ -245,6 +267,9 @@ public static partial class LinuxInstalls
         return hints;
     }
 
+    private static string ExpandHome(string path, string home) =>
+        path.StartsWith("~/") ? Path.Combine(home, path[2..]) : path;
+
     private static string? Unquote(string value)
     {
         if (value.Length >= 2 && ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\'')))
@@ -255,13 +280,25 @@ public static partial class LinuxInstalls
     /// <summary>Any World of Warcraft folder under a Wine drive_c, including different capital letters.</summary>
     private static void ScanWineDrive(string prefix, Action<string?> addWow)
     {
-        string driveC = Path.Combine(prefix, "drive_c");
-        if (!Directory.Exists(driveC)) return;
-        ScanWowChildren(driveC, addWow);
-        string[] programDirs;
-        try { programDirs = Directory.GetDirectories(driveC); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
-        foreach (string dir in programDirs)
+        ScanDriveFolder(Path.Combine(prefix, "drive_c"), addWow);
+    }
+
+    /// <summary>Drive letters other than C:, which Wine maps through dosdevices. Z: is skipped because it is usually /.</summary>
+    private static void ScanDosDevices(string prefix, Action<string?> addWow)
+    {
+        foreach (string drive in ChildDirectories(Path.Combine(prefix, "dosdevices")))
+        {
+            string name = Path.GetFileName(drive);
+            if (name.Length != 2 || name[1] != ':' || name[0] is 'c' or 'C' or 'z' or 'Z') continue;
+            ScanDriveFolder(drive, addWow);
+        }
+    }
+
+    private static void ScanDriveFolder(string drive, Action<string?> addWow)
+    {
+        if (!Directory.Exists(drive)) return;
+        ScanWowChildren(drive, addWow);
+        foreach (string dir in ChildDirectories(drive))
         {
             string name = Path.GetFileName(dir);
             if (name.StartsWith("Program Files", StringComparison.OrdinalIgnoreCase))
@@ -271,10 +308,7 @@ public static partial class LinuxInstalls
 
     private static void ScanWowChildren(string dir, Action<string?> addWow)
     {
-        string[] children;
-        try { children = Directory.GetDirectories(dir); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
-        foreach (string child in children)
+        foreach (string child in ChildDirectories(dir))
         {
             string name = Path.GetFileName(child);
             if (name.Equals("World of Warcraft", StringComparison.OrdinalIgnoreCase) || LooksLikeWowRoot(child))
@@ -288,17 +322,63 @@ public static partial class LinuxInstalls
         {
             Path.Combine(home, "Games", "Heroic", "Prefixes"),
             Path.Combine(home, ".config", "heroic", "Prefixes"),
+            Path.Combine(home, ".var", "app", "com.heroicgameslauncher.hgl", "config", "heroic", "Prefixes"),
         })
         {
-            string[] dirs;
-            try
+            foreach (string dir in ChildDirectories(prefixes))
             {
-                if (!Directory.Exists(prefixes)) continue;
-                dirs = Directory.GetDirectories(prefixes);
+                addPrefix(dir);
+                foreach (string bottle in ChildDirectories(dir))
+                    addPrefix(bottle);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
-            foreach (string dir in dirs) addPrefix(dir);
         }
+    }
+
+    /// <summary>
+    /// The InstallPath Battle.net wrote into the prefix registry. Null when there is none.
+    /// </summary>
+    internal static string? RegistryInstallPath(string prefix)
+    {
+        foreach (string file in new[] { "system.reg", "user.reg" })
+        {
+            bool inKey = false;
+            foreach (string line in Lines(Path.Combine(prefix, file)))
+            {
+                if (line.StartsWith('['))
+                {
+                    inKey = line.Contains(@"\\Blizzard Entertainment\\World of Warcraft]", StringComparison.OrdinalIgnoreCase);
+                    continue;
+                }
+                if (inKey && line.StartsWith("\"InstallPath\"=\"", StringComparison.OrdinalIgnoreCase))
+                    return line["\"InstallPath\"=\"".Length..].TrimEnd().TrimEnd('"').Replace(@"\\", @"\");
+            }
+        }
+        return null;
+    }
+
+    /// <summary>A Windows path such as C:\Games\Wow.exe, as the prefix maps its drive letters. Null when it has no drive letter.</summary>
+    internal static string? ToUnixPath(string prefix, string windowsPath)
+    {
+        if (windowsPath.Length < 3 || windowsPath[1] != ':' || !char.IsAsciiLetter(windowsPath[0]) || windowsPath[2] is not ('\\' or '/'))
+            return null;
+        string drive = char.ToLowerInvariant(windowsPath[0]) + ":";
+        string rest = windowsPath[3..].Replace('\\', '/').TrimEnd('/');
+        string driveFolder = Path.Combine(prefix, "dosdevices", drive);
+        // A prefix that was copied without its dosdevices links still has drive_c.
+        if (drive == "c:" && !Directory.Exists(driveFolder)) driveFolder = Path.Combine(prefix, "drive_c");
+        return rest.Length == 0 ? driveFolder : Path.Combine(driveFolder, rest);
+    }
+
+    private static string[] ChildDirectories(string? folder)
+    {
+        try { return !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder) ? Directory.GetDirectories(folder) : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    private static IEnumerable<string> Lines(string file)
+    {
+        try { return File.Exists(file) ? File.ReadAllLines(file) : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
     internal static bool LooksLikeWowRoot(string path)

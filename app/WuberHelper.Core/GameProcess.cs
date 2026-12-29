@@ -17,6 +17,60 @@ public static class GameProcess
     public static bool IsRunning() => RunningProcessNames().Any(IsGameName);
 
     /// <summary>
+    /// Each running World of Warcraft under Wine or Proton: the path Wine put in the command line, and the
+    /// prefix from that process's WINEPREFIX (null when it uses the default prefix). Other environment
+    /// variables are ignored. Used to find a game whose prefix is not in a known launcher folder.
+    /// </summary>
+    public static List<(string? Prefix, string ExePath)> RunningUnderWine(string proc = "/proc")
+    {
+        List<(string? Prefix, string ExePath)> games = [];
+        if (!Directory.Exists(proc)) return games;
+        string[] dirs;
+        try { dirs = Directory.GetDirectories(proc); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return games; }
+
+        foreach (string dir in dirs)
+        {
+            string pid = Path.GetFileName(dir);
+            if (pid.Length == 0 || !pid.All(char.IsAsciiDigit)) continue;
+            try
+            {
+                string comm = File.ReadAllText(Path.Combine(dir, "comm")).Trim();
+                string exe = FirstCmdlineArg(Path.Combine(dir, "cmdline"));
+                if (!IsGameName(comm) && !IsGameName(exe)) continue;
+                string path = IsGameName(exe) ? exe : comm;
+                games.Add((WinePrefixOf(Path.Combine(dir, "environ")), path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not a process, gone already, or another user's.
+            }
+        }
+        return games;
+    }
+
+    private static string FirstCmdlineArg(string cmdlinePath)
+    {
+        if (!File.Exists(cmdlinePath)) return string.Empty;
+        string raw = File.ReadAllText(cmdlinePath);
+        int end = raw.IndexOf('\0');
+        return (end >= 0 ? raw[..end] : raw).Trim();
+    }
+
+    /// <summary>Reads only WINEPREFIX from a process environment. Null when it is missing or empty.</summary>
+    private static string? WinePrefixOf(string environPath)
+    {
+        if (!File.Exists(environPath)) return null;
+        foreach (string entry in File.ReadAllText(environPath).Split('\0'))
+        {
+            if (!entry.StartsWith("WINEPREFIX=", StringComparison.Ordinal)) continue;
+            string prefix = entry["WINEPREFIX=".Length..];
+            return string.IsNullOrWhiteSpace(prefix) ? null : prefix;
+        }
+        return null;
+    }
+
+    /// <summary>
     /// The names of the running programs, without ".exe". Asked every few seconds for days, so it takes one light
     /// snapshot of the process names instead of building a Process object, with all its threads, for every process.
     /// </summary>

@@ -2,8 +2,16 @@ namespace WuberHelper.Linux;
 
 internal static class Autostart
 {
-    private static string DesktopPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "autostart", "wuber-helper.desktop");
+    private static string DesktopPath
+    {
+        get
+        {
+            string? config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            if (string.IsNullOrWhiteSpace(config))
+                config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
+            return Path.Combine(config, "autostart", "wuber-helper.desktop");
+        }
+    }
 
     public static bool IsEnabled() => File.Exists(DesktopPath);
 

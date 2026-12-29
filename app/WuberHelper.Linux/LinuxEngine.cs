@@ -101,6 +101,7 @@ internal sealed class LinuxEngine : IDisposable
 
     public async Task<bool> RefreshAsync(CancellationToken ct = default)
     {
+        if (!GameInfo.Found) LookAtGameFolderAgain();
         if (!GameInfo.Found || GameInfo.ClientFolder is null) return false;
         return await _engine.RefreshAsync(GameInfo.ClientFolder, GameInfo.InterfaceVersion, ct);
     }

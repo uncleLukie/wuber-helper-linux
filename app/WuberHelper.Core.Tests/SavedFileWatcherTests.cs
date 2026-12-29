@@ -71,4 +71,20 @@ public sealed class SavedFileWatcherTests : IDisposable
         Assert.Equal(Path.GetFullPath(target), changed);
         Assert.Equal(1, Volatile.Read(ref count));
     }
+
+    [Fact]
+    public async Task PollingFallback_ReportsAWrite()
+    {
+        string target = Path.Combine(_tempDir, "Wuber.lua");
+        File.WriteAllText(target, "WuberDB = {}\n");
+
+        TaskCompletionSource<string> notified = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using SavedFileWatcher watcher = new([target], settleMilliseconds: 50);
+        watcher.StartPollingForTests(TimeSpan.FromMilliseconds(50));
+        watcher.FileChanged += path => notified.TrySetResult(path);
+
+        File.WriteAllText(target, "WuberDB = { v = 4 }\n");
+        string changed = await notified.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(Path.GetFullPath(target), changed);
+    }
 }

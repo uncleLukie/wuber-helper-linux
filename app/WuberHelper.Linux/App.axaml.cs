@@ -15,6 +15,7 @@ public partial class App : Application
     private PollSchedule? _schedule;
     private UpdateNotice? _updates;
     private bool _polling;
+    private DateTimeOffset _viewRefreshedAt;
     private NativeMenuItem? _pauseItem;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
@@ -39,6 +40,7 @@ public partial class App : Application
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _timer.Tick += async (_, _) =>
             {
+                if (SingleInstance.TakeShowRequest()) ShowMainWindow();
                 _ = CheckForUpdateAsync();
                 await PollAsync();
             };
@@ -62,7 +64,11 @@ public partial class App : Application
             if (action == PollAction.None) return;
             if (action == PollAction.SyncRemovals) await _engine.SyncAsync();
             else _schedule.Report(DateTimeOffset.UtcNow, await _engine.RefreshAsync());
-            _window?.RefreshView();
+            if (action == PollAction.SyncRemovals || DateTimeOffset.UtcNow - _viewRefreshedAt >= TimeSpan.FromMinutes(1))
+            {
+                _viewRefreshedAt = DateTimeOffset.UtcNow;
+                _window?.RefreshView();
+            }
         }
         finally { _polling = false; }
     }
