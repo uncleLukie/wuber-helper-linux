@@ -11,7 +11,7 @@ public static class GameProcess
         "Wow", "Wow-64", "WowB", "WowT", "WowClassic", "WowClassicB", "WowClassicT"
     };
 
-    public static bool IsGameName(string processName) => Names.Contains(processName);
+    public static bool IsGameName(string processName) => Names.Contains(NormalizeName(processName));
 
     /// <summary>True when a World of Warcraft process exists. Only process names are looked at.</summary>
     public static bool IsRunning() => RunningProcessNames().Any(IsGameName);
@@ -22,6 +22,26 @@ public static class GameProcess
     /// </summary>
     public static IReadOnlyList<string> RunningProcessNames()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            try { return WindowsSnapshot(); }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+        }
+        if (OperatingSystem.IsLinux()) return NamesFromProc();
+        return NamesTheSlowWay();
+    }
+
+    internal static string NormalizeName(string processName)
+    {
+        if (string.IsNullOrEmpty(processName)) return string.Empty;
+        string name = processName;
+        int slash = Math.Max(name.LastIndexOf('/'), name.LastIndexOf('\\'));
+        if (slash >= 0 && slash < name.Length - 1) name = name[(slash + 1)..];
+        return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    }
+
+    private static IReadOnlyList<string> WindowsSnapshot()
+    {
         IntPtr snapshot = CreateToolhelp32Snapshot(SnapProcess, 0);
         if (snapshot == InvalidHandle || snapshot == IntPtr.Zero) return NamesTheSlowWay();
         try
@@ -31,13 +51,37 @@ public static class GameProcess
             if (!Process32FirstW(snapshot, ref entry)) return NamesTheSlowWay();
             do
             {
-                string exe = entry.ExeFile ?? string.Empty;
-                names.Add(exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? exe[..^4] : exe);
+                names.Add(NormalizeName(entry.ExeFile ?? string.Empty));
             }
             while (Process32NextW(snapshot, ref entry));
             return names;
         }
         finally { CloseHandle(snapshot); }
+    }
+
+    /// <summary>
+    /// Linux process names from /proc. Wine and Proton keep the Windows ".exe" suffix, so it is stripped here too.
+    /// comm is at most 15 characters, which is enough for every WoW executable name.
+    /// </summary>
+    private static List<string> NamesFromProc()
+    {
+        var names = new List<string>(256);
+        string[] dirs;
+        try { dirs = Directory.GetDirectories("/proc"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return NamesTheSlowWay(); }
+
+        foreach (string dir in dirs)
+        {
+            string pid = Path.GetFileName(dir);
+            if (pid.Length == 0 || !pid.All(char.IsAsciiDigit)) continue;
+            try
+            {
+                string comm = File.ReadAllText(Path.Combine(dir, "comm")).Trim();
+                if (comm.Length > 0) names.Add(NormalizeName(comm));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return names.Count > 0 ? names : NamesTheSlowWay();
     }
 
     private static List<string> NamesTheSlowWay()
@@ -47,7 +91,7 @@ public static class GameProcess
         {
             using (p)
             {
-                try { names.Add(p.ProcessName); }
+                try { names.Add(NormalizeName(p.ProcessName)); }
                 catch (InvalidOperationException) { }
             }
         }

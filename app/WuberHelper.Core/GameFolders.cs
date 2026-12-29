@@ -25,9 +25,10 @@ public static class GameFolders
         string? chosenFolder = null,
         Func<string?>? readRegistryInstallPath = null,
         string? defaultRoot = null,
-        Func<string, string?>? fileIdentity = null)
+        Func<string, string?>? fileIdentity = null,
+        Func<IEnumerable<string>>? extraInstallRoots = null)
     {
-        foreach (string root in CandidateRoots(chosenFolder, readRegistryInstallPath, defaultRoot))
+        foreach (string root in CandidateRoots(chosenFolder, readRegistryInstallPath, defaultRoot, extraInstallRoots))
         {
             if (!Directory.Exists(root)) continue;
 
@@ -38,7 +39,10 @@ public static class GameFolders
 
                 (string? version, int? iface) = ReadToc(tocPath);
                 IReadOnlyList<string> savedFiles = SavedFilesIn(client, fileIdentity);
-                return new GameInstallInfo(true, Path.TrimEndingDirectorySeparator(Path.GetFullPath(client)), version, iface, savedFiles, null);
+                string clientFolder = OperatingSystem.IsLinux()
+                    ? LinuxInstalls.RealPath(client)
+                    : Path.GetFullPath(client);
+                return new GameInstallInfo(true, Path.TrimEndingDirectorySeparator(clientFolder), version, iface, savedFiles, null);
             }
         }
 
@@ -48,19 +52,38 @@ public static class GameFolders
     private static IEnumerable<string> CandidateRoots(
         string? chosenFolder,
         Func<string?>? readRegistryInstallPath,
-        string? defaultRoot)
+        string? defaultRoot,
+        Func<IEnumerable<string>>? extraInstallRoots)
     {
         foreach (string folder in WithParents(chosenFolder)) yield return folder;
 
         string? regPath = (readRegistryInstallPath ?? ReadRegistryInstallPath)();
         foreach (string folder in WithParents(regPath)) yield return folder;
 
+        foreach (string folder in PlatformInstallRoots(defaultRoot, extraInstallRoots))
+        {
+            foreach (string withParent in WithParents(folder)) yield return withParent;
+        }
+
         string fallback = string.IsNullOrWhiteSpace(defaultRoot) ? DefaultRoot : defaultRoot;
         yield return fallback;
     }
 
-    // Deep enough to get from an account's SavedVariables folder up to the folder the game is installed in.
-    private const int MaxParents = 5;
+    /// <summary>
+    /// Extra roots besides the chosen folder, the Windows registry and the default path.
+    /// Tests pass <paramref name="defaultRoot"/> so a real game on this PC is not picked up.
+    /// Production calls leave it null, and Linux then scans Wine and Proton prefixes.
+    /// </summary>
+    private static IEnumerable<string> PlatformInstallRoots(string? defaultRoot, Func<IEnumerable<string>>? extraInstallRoots)
+    {
+        if (extraInstallRoots is not null) return extraInstallRoots();
+        if (!string.IsNullOrWhiteSpace(defaultRoot)) return [];
+        if (OperatingSystem.IsLinux()) return LinuxInstalls.InstallRoots();
+        return [];
+    }
+
+    // Deep enough to get from an account's SavedVariables folder, or the Wuber addon folder, up to the game install.
+    private const int MaxParents = 8;
 
     /// <summary>
     /// The folder itself, then the folders it sits in. Players point at the folder they know (WTF, AddOns, another
@@ -216,6 +239,7 @@ public static class GameFolders
     /// </summary>
     public static string? ReadFileIdentity(string path)
     {
+        if (OperatingSystem.IsLinux()) return LinuxInstalls.ReadFileIdentity(path);
         if (!OperatingSystem.IsWindows()) return null;
         try
         {
@@ -252,6 +276,7 @@ public static class GameFolders
 
     private static string? ReadRegistryInstallPath()
     {
+        if (!OperatingSystem.IsWindows()) return null;
         try
         {
             using RegistryKey? key = Registry.LocalMachine.OpenSubKey(RegistrySubKey, writable: false);

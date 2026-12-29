@@ -1,0 +1,277 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace WuberHelper.Core;
+
+/// <summary>
+/// World of Warcraft folders inside Wine, Proton, Steam, Lutris, Bottles and Heroic prefixes.
+/// Linux players do not have the Windows registry or Program Files path the Windows Helper uses.
+/// </summary>
+public static partial class LinuxInstalls
+{
+    private static readonly string[] WowRelative =
+    [
+        Path.Combine("drive_c", "Program Files (x86)", "World of Warcraft"),
+        Path.Combine("drive_c", "Program Files", "World of Warcraft"),
+        "World of Warcraft",
+    ];
+
+    [GeneratedRegex("\"path\"\\s+\"([^\"]+)\"", RegexOptions.CultureInvariant)]
+    private static partial Regex LibraryPathRegex();
+
+    /// <summary>Existing WoW install roots on this Linux PC, first match wins later in <see cref="GameFolders.Find"/>.</summary>
+    public static IReadOnlyList<string> InstallRoots(
+        string? home = null,
+        Func<string, string?>? env = null,
+        IEnumerable<string>? extraSteamLibraries = null)
+    {
+        env ??= Environment.GetEnvironmentVariable;
+        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var roots = new List<string>();
+
+        void AddWow(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !LooksLikeWowRoot(path)) return;
+            string full;
+            try { full = RealPath(path); }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                return;
+            }
+            if (!Directory.Exists(full) || !seen.Add(full)) return;
+            roots.Add(full);
+        }
+
+        void AddPrefix(string? prefix)
+        {
+            if (string.IsNullOrWhiteSpace(prefix)) return;
+            AddWow(prefix);
+            foreach (string relative in WowRelative)
+                AddWow(Path.Combine(prefix, relative));
+        }
+
+        void AddContainer(string? dir)
+        {
+            AddPrefix(dir);
+            string[] children;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return;
+                children = Directory.GetDirectories(dir);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+            foreach (string child in children) AddPrefix(child);
+        }
+
+        AddPrefix(env("WUBER_WOW_ROOT"));
+        AddPrefix(env("WINEPREFIX"));
+        string? compat = env("STEAM_COMPAT_DATA_PATH");
+        if (!string.IsNullOrWhiteSpace(compat))
+        {
+            AddPrefix(compat);
+            AddPrefix(Path.Combine(compat, "pfx"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(home))
+        {
+            AddPrefix(Path.Combine(home, ".wine"));
+            var steamSeen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string steam in SteamRoots(home))
+            {
+                string steamReal;
+                try { steamReal = RealPath(steam); }
+                catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    continue;
+                }
+                if (!Directory.Exists(steamReal) || !steamSeen.Add(steamReal)) continue;
+                foreach (string library in SteamLibraries(steamReal, extraSteamLibraries))
+                    AddCompatData(library, AddPrefix);
+            }
+
+            AddBottles(Path.Combine(home, ".local", "share", "bottles", "bottles"), AddPrefix);
+            AddContainer(Path.Combine(home, "Games"));
+            AddHeroic(home, AddPrefix);
+            string flatpakSteam = Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam");
+            if (Directory.Exists(flatpakSteam))
+            {
+                foreach (string library in SteamLibraries(RealPath(flatpakSteam), extraSteamLibraries))
+                    AddCompatData(library, AddPrefix);
+            }
+        }
+
+        return roots;
+    }
+
+    private static IEnumerable<string> SteamRoots(string home)
+    {
+        yield return Path.Combine(home, ".local", "share", "Steam");
+        yield return Path.Combine(home, ".steam", "steam");
+        yield return Path.Combine(home, ".steam", "root");
+    }
+
+    private static IEnumerable<string> SteamLibraries(string steamRoot, IEnumerable<string>? extra)
+    {
+        var libraries = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try
+            {
+                string full = RealPath(path);
+                if (Directory.Exists(full) && seen.Add(full)) libraries.Add(full);
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException) { }
+        }
+
+        Add(steamRoot);
+        if (extra is not null)
+        {
+            foreach (string library in extra) Add(library);
+        }
+        string vdf = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
+        try
+        {
+            if (File.Exists(vdf))
+            {
+                foreach (Match m in LibraryPathRegex().Matches(File.ReadAllText(vdf)))
+                    Add(m.Groups[1].Value.Replace(@"\\", @"\"));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return libraries;
+    }
+
+    private static void AddCompatData(string library, Action<string?> addPrefix)
+    {
+        string compat = Path.Combine(library, "steamapps", "compatdata");
+        string[] apps;
+        try
+        {
+            if (!Directory.Exists(compat)) return;
+            apps = Directory.GetDirectories(compat);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+
+        foreach (string app in apps)
+        {
+            addPrefix(Path.Combine(app, "pfx"));
+            addPrefix(app);
+        }
+    }
+
+    private static void AddBottles(string bottlesRoot, Action<string?> addPrefix)
+    {
+        string[] bottles;
+        try
+        {
+            if (!Directory.Exists(bottlesRoot)) return;
+            bottles = Directory.GetDirectories(bottlesRoot);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        foreach (string bottle in bottles) addPrefix(bottle);
+    }
+
+    private static void AddHeroic(string home, Action<string?> addPrefix)
+    {
+        foreach (string prefixes in new[]
+        {
+            Path.Combine(home, "Games", "Heroic", "Prefixes"),
+            Path.Combine(home, ".config", "heroic", "Prefixes"),
+        })
+        {
+            string[] dirs;
+            try
+            {
+                if (!Directory.Exists(prefixes)) continue;
+                dirs = Directory.GetDirectories(prefixes);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+            foreach (string dir in dirs) addPrefix(dir);
+        }
+    }
+
+    internal static bool LooksLikeWowRoot(string path)
+    {
+        try
+        {
+            if (!Directory.Exists(path)) return false;
+            if (File.Exists(Path.Combine(path, ".build.info"))) return true;
+            if (File.Exists(Path.Combine(path, "Wow.exe"))) return true;
+            if (Directory.Exists(Path.Combine(path, "_forever_"))) return true;
+            if (Directory.Exists(Path.Combine(path, "Interface", "AddOns"))) return true;
+            foreach (string dir in Directory.GetDirectories(path))
+            {
+                string name = Path.GetFileName(dir);
+                if (name.Length >= 3 && name.StartsWith('_') && name.EndsWith('_')) return true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return false;
+    }
+
+    internal static string RealPath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                byte[] name = Encoding.UTF8.GetBytes(full + "\0");
+                IntPtr resolved = realpath(name, IntPtr.Zero);
+                if (resolved != IntPtr.Zero)
+                {
+                    try { return Marshal.PtrToStringUTF8(resolved) ?? full; }
+                    finally { free(resolved); }
+                }
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+        }
+        try
+        {
+            FileSystemInfo info = Directory.Exists(full) ? new DirectoryInfo(full) : new FileInfo(full);
+            FileSystemInfo? target = info.ResolveLinkTarget(returnFinalTarget: true);
+            return target?.FullName ?? full;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return full;
+        }
+    }
+
+    /// <summary>
+    /// Device and inode of a file, so a symlink or hard link to one Wuber.lua is read once.
+    /// Null when the identity cannot be read.
+    /// </summary>
+    public static string? ReadFileIdentity(string path)
+    {
+        if (!OperatingSystem.IsLinux()) return null;
+        if (RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64)) return null;
+        try
+        {
+            byte[] buf = new byte[256];
+            byte[] name = Encoding.UTF8.GetBytes(path + "\0");
+            if (stat(name, buf) != 0) return null;
+            ulong dev = BitConverter.ToUInt64(buf, 0);
+            ulong ino = BitConverter.ToUInt64(buf, 8);
+            if (dev == 0 && ino == 0) return null;
+            return $"{dev:x}-{ino:x}";
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int stat(byte[] pathname, byte[] buf);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern IntPtr realpath(byte[] pathname, IntPtr resolved);
+
+    [DllImport("libc")]
+    private static extern void free(IntPtr ptr);
+}

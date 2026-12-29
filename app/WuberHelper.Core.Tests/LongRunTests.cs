@@ -79,7 +79,9 @@ public sealed class LongRunTests
         Assert.Contains(me, names, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(names, n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
         Assert.True(GameProcess.IsGameName("Wow"));
+        Assert.True(GameProcess.IsGameName("Wow.exe"));
         Assert.False(GameProcess.IsGameName("WowUp"));
+        Assert.False(GameProcess.IsGameName("WowUp.exe"));
     }
 
     [Fact]

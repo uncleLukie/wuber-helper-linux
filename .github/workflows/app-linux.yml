@@ -1,0 +1,24 @@
+name: App Core Linux
+
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.github/workflows/app-linux.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - '.github/workflows/app-linux.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run Core tests
+        run: dotnet test app/WuberHelper.Core.Tests/WuberHelper.Core.Tests.csproj
