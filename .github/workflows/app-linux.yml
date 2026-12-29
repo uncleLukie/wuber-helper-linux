@@ -22,3 +22,5 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Run Core tests
         run: dotnet test app/WuberHelper.Core.Tests/WuberHelper.Core.Tests.csproj
+      - name: Build the Linux app
+        run: dotnet build app/WuberHelper.Linux/WuberHelper.Linux.csproj -c Release

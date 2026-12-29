@@ -75,6 +75,41 @@ public sealed class LinuxDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public void ExtraSteamLibrary_LutrisPrefix_AndBottlesAreDiscovered()
+    {
+        string home = Path.Combine(_tempDir, "home");
+        Directory.CreateDirectory(home);
+
+        string extraLib = Path.Combine(_tempDir, "OtherSteamLibrary");
+        string steamWow = Path.Combine(extraLib, "steamapps", "compatdata", "999", "pfx", "drive_c", "Program Files (x86)", "World of Warcraft");
+        MakeForeverClient(steamWow);
+        string steamRoot = Path.Combine(home, ".local", "share", "Steam");
+        Directory.CreateDirectory(Path.Combine(steamRoot, "steamapps"));
+        File.WriteAllText(Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf"),
+            "\"libraryfolders\"\n{\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" + extraLib.Replace("\\", "\\\\") + "\"\n\t}\n}\n");
+
+        string lutrisPrefix = Path.Combine(_tempDir, "lutris-wow");
+        string lutrisWow = Path.Combine(lutrisPrefix, "drive_c", "Program Files", "world of warcraft");
+        MakeForeverClient(lutrisWow);
+        string lutrisGames = Path.Combine(home, ".local", "share", "lutris", "games");
+        Directory.CreateDirectory(lutrisGames);
+        File.WriteAllText(Path.Combine(lutrisGames, "wow.yml"),
+            "game:\n  exe: drive_c/Program Files/world of warcraft/_forever_/Wow.exe\n  prefix: " + lutrisPrefix + "\n");
+
+        string bottle = Path.Combine(home, ".local", "share", "bottles", "bottles", "WowBottle");
+        string bottleWow = Path.Combine(bottle, "drive_c", "Program Files (x86)", "World of Warcraft");
+        MakeForeverClient(bottleWow);
+
+        IReadOnlyList<string> roots = LinuxInstalls.InstallRoots(home, _ => null);
+        Assert.Contains(roots, r => r.Equals(Path.GetFullPath(steamWow), StringComparison.OrdinalIgnoreCase)
+            || r.Equals(LinuxInstalls.RealPath(steamWow), StringComparison.Ordinal));
+        Assert.Contains(roots, r => r.Contains("world of warcraft", StringComparison.OrdinalIgnoreCase)
+            || r.Contains("World of Warcraft", StringComparison.Ordinal));
+        Assert.Contains(roots, r => r.Equals(LinuxInstalls.RealPath(bottleWow), StringComparison.Ordinal)
+            || r.Equals(Path.GetFullPath(bottleWow), StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void WinePrefixFromEnvironment_IsDiscovered()
     {
         string prefix = Path.Combine(_tempDir, "wineprefix");

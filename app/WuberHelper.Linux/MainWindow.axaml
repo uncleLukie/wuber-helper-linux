@@ -1,0 +1,114 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="WuberHelper.Linux.MainWindow"
+        Title="Wuber Helper"
+        Width="780"
+        Height="740"
+        MinWidth="700"
+        MinHeight="620"
+        Icon="/Assets/logo-96.png"
+        Background="#0B0B16">
+  <DockPanel Margin="18">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,14">
+      <Image Source="/Assets/logo-96.png" Width="56" Height="56" Margin="0,0,12,0" />
+      <StackPanel Grid.Column="1" VerticalAlignment="Center">
+        <TextBlock x:Name="TitleText" FontSize="22" FontWeight="Bold" Foreground="#ECEBF3" />
+        <TextBlock x:Name="GameText" Foreground="#A7A4BA" TextWrapping="Wrap" />
+        <Button x:Name="BrowseButton" Classes="ghost" Content="Show me your World of Warcraft folder" Click="OnBrowse" HorizontalAlignment="Left" Margin="0,8,0,0" />
+      </StackPanel>
+      <Border Grid.Column="2" x:Name="LampBadge" Background="#F9C53E" CornerRadius="4" Padding="12,6" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Ellipse Width="8" Height="8" Fill="#17120A" VerticalAlignment="Center" />
+          <TextBlock x:Name="LampText" Text="CONNECTED" FontWeight="Bold" Foreground="#17120A" FontSize="12" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,10">
+      <StackPanel x:Name="UpdateRow" Orientation="Horizontal" Spacing="8" IsVisible="False">
+        <TextBlock x:Name="UpdateText" Foreground="#F9C53E" VerticalAlignment="Center" />
+        <Button Classes="gold" Content="Get it" Click="OnGetUpdate" />
+        <Button Classes="ghost" Content="Not now" Click="OnDismissUpdate" />
+      </StackPanel>
+      <StackPanel x:Name="RemovalRow" Orientation="Horizontal" Spacing="8" IsVisible="False">
+        <TextBlock x:Name="RemovalText" Foreground="#F9C53E" VerticalAlignment="Center" />
+        <Button Classes="gold" Content="Keep it listed" Click="OnKeepListed" />
+        <Button Classes="ghost" Content="Remove it" Click="OnRemoveListed" />
+      </StackPanel>
+    </StackPanel>
+
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+      <StackPanel Spacing="6">
+        <CheckBox x:Name="AutostartBox" Content="Start when I log in" Click="OnAutostart" />
+        <CheckBox x:Name="MinimizedBox" Content="Start minimized" Click="OnMinimized" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button x:Name="JoinButton" Classes="gold" Content="Join the Wuber list" Click="OnJoin" />
+        <Button x:Name="PauseButton" Classes="ghost" Content="Pause" Click="OnPause" />
+        <Button Classes="ghost" Content="Take all my names off" Click="OnForget" />
+        <Button Classes="gold" Content="Open the website" Click="OnWebsite" />
+      </StackPanel>
+    </Grid>
+
+    <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,12,0,0">
+      <Border Background="#191926" BorderBrush="#2A2A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+        <StackPanel Spacing="8">
+          <TextBlock x:Name="SentText" Foreground="#A7A4BA" TextWrapping="Wrap" />
+          <Button Classes="ghost" Content="See exactly what was sent" Click="OnSeeSent" HorizontalAlignment="Left" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <ScrollViewer>
+      <StackPanel Spacing="12">
+        <Border Background="#14141F" BorderBrush="#5C4B22" BorderThickness="1" CornerRadius="4" Padding="14">
+          <StackPanel Spacing="8">
+            <TextBlock Text="YOUR CHARACTERS" Foreground="#F9C53E" FontSize="11" FontWeight="Bold" />
+            <Grid ColumnDefinitions="*,110,110,110,150" Margin="0,0,0,4">
+              <TextBlock Text="CHARACTER" Foreground="#9E9BB2" FontSize="11" FontWeight="Bold" />
+              <TextBlock Grid.Column="1" Text="REALM TYPE" Foreground="#9E9BB2" FontSize="11" FontWeight="Bold" />
+              <TextBlock Grid.Column="2" Text="SIDE" Foreground="#9E9BB2" FontSize="11" FontWeight="Bold" />
+              <TextBlock Grid.Column="3" Text="ROLE" Foreground="#9E9BB2" FontSize="11" FontWeight="Bold" />
+              <TextBlock Grid.Column="4" Text="STATUS" Foreground="#9E9BB2" FontSize="11" FontWeight="Bold" />
+            </Grid>
+            <ItemsControl x:Name="CharacterList">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="*,110,110,110,150" Margin="0,4">
+                    <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding Ticked}" IsEnabled="{Binding CanTick}" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" SelectedItem="{Binding Realm}" ItemsSource="{Binding RealmChoices}" Margin="0,0,8,0" />
+                    <ComboBox Grid.Column="2" SelectedItem="{Binding Side}" ItemsSource="{Binding SideChoices}" Margin="0,0,8,0" />
+                    <ComboBox Grid.Column="3" SelectedItem="{Binding Role}" ItemsSource="{Binding RoleChoices}" Margin="0,0,8,0" />
+                    <Border Grid.Column="4" Background="{Binding StatusBackground}" BorderBrush="{Binding StatusBorder}" BorderThickness="1" CornerRadius="3" Padding="8,4" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Status}" Foreground="{Binding StatusForeground}" FontSize="12" HorizontalAlignment="Center" TextWrapping="Wrap" />
+                    </Border>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Foreground="#9E9BB2" TextWrapping="Wrap"
+                       Text="Only pick Clicker if you want to help other players' Warlocks summon. Your own crew doesn't need listing." />
+            <TextBlock x:Name="PickNote" Foreground="#F9C53E" TextWrapping="Wrap" IsVisible="False" />
+          </StackPanel>
+        </Border>
+
+        <Border Background="#0F0F19" BorderBrush="#F9C53E" BorderThickness="1" CornerRadius="4" Padding="14">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="4">
+              <TextBlock Text="THE LIST ON THIS PC" Foreground="#F9C53E" FontSize="11" FontWeight="Bold" />
+              <TextBlock x:Name="ListSummary" Foreground="#ECEBF3" TextWrapping="Wrap" />
+              <TextBlock Foreground="#9E9BB2" TextWrapping="Wrap"
+                         Text="Restart the game once so it finds the Wuber list. After that, /reload is enough." />
+            </StackPanel>
+            <Border Grid.Column="1" Width="84" Height="84" CornerRadius="42" BorderBrush="#7B4DFF" BorderThickness="2" Background="#1A1030" VerticalAlignment="Center" Margin="12,0,0,0">
+              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <TextBlock x:Name="NameCountText" Text="0" FontSize="22" FontWeight="Bold" Foreground="#F9C53E" HorizontalAlignment="Center" />
+                <TextBlock Text="names" FontSize="11" Foreground="#A7A4BA" HorizontalAlignment="Center" />
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

@@ -50,6 +50,7 @@ public static partial class LinuxInstalls
             AddWow(prefix);
             foreach (string relative in WowRelative)
                 AddWow(Path.Combine(prefix, relative));
+            ScanWineDrive(prefix, AddWow);
         }
 
         void AddContainer(string? dir)
@@ -78,7 +79,7 @@ public static partial class LinuxInstalls
         {
             AddPrefix(Path.Combine(home, ".wine"));
             var steamSeen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string steam in SteamRoots(home))
+            foreach (string steam in SteamRoots(home, env))
             {
                 string steamReal;
                 try { steamReal = RealPath(steam); }
@@ -92,7 +93,9 @@ public static partial class LinuxInstalls
             }
 
             AddBottles(Path.Combine(home, ".local", "share", "bottles", "bottles"), AddPrefix);
+            AddBottles(Path.Combine(home, ".var", "app", "com.usebottles.bottles", "data", "bottles", "bottles"), AddPrefix);
             AddContainer(Path.Combine(home, "Games"));
+            AddLutris(home, AddPrefix);
             AddHeroic(home, AddPrefix);
             string flatpakSteam = Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam");
             if (Directory.Exists(flatpakSteam))
@@ -105,11 +108,13 @@ public static partial class LinuxInstalls
         return roots;
     }
 
-    private static IEnumerable<string> SteamRoots(string home)
+    private static IEnumerable<string> SteamRoots(string home, Func<string, string?> env)
     {
         yield return Path.Combine(home, ".local", "share", "Steam");
         yield return Path.Combine(home, ".steam", "steam");
         yield return Path.Combine(home, ".steam", "root");
+        string? steamDir = env("STEAM_DIR") ?? env("STEAM_COMPAT_CLIENT_INSTALL_PATH");
+        if (!string.IsNullOrWhiteSpace(steamDir)) yield return steamDir;
     }
 
     private static IEnumerable<string> SteamLibraries(string steamRoot, IEnumerable<string>? extra)
@@ -173,6 +178,108 @@ public static partial class LinuxInstalls
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
         foreach (string bottle in bottles) addPrefix(bottle);
+    }
+
+    private static void AddLutris(string home, Action<string?> addPrefix)
+    {
+        foreach (string dir in new[]
+        {
+            Path.Combine(home, ".local", "share", "lutris", "games"),
+            Path.Combine(home, ".config", "lutris", "games"),
+        })
+        {
+            string[] files;
+            try
+            {
+                if (!Directory.Exists(dir)) continue;
+                files = Directory.GetFiles(dir, "*.yml");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+
+            foreach (string file in files)
+            {
+                foreach (string hint in ReadLutrisHints(file))
+                    addPrefix(hint);
+            }
+        }
+    }
+
+    /// <summary>Prefix and exe paths from a Lutris game file. Relative paths are resolved against the prefix when there is one.</summary>
+    internal static IReadOnlyList<string> ReadLutrisHints(string yamlPath)
+    {
+        var hints = new List<string>();
+        string? prefix = null;
+        var exes = new List<string>();
+        try
+        {
+            foreach (string raw in File.ReadLines(yamlPath))
+            {
+                string line = raw.Trim();
+                if (line.StartsWith("prefix:", StringComparison.OrdinalIgnoreCase))
+                    prefix = Unquote(line["prefix:".Length..].Trim()) ?? prefix;
+                else if (line.StartsWith("exe:", StringComparison.OrdinalIgnoreCase) || line.StartsWith("- exe:", StringComparison.OrdinalIgnoreCase))
+                {
+                    int colon = line.IndexOf(':');
+                    string? exe = colon >= 0 ? Unquote(line[(colon + 1)..].Trim()) : null;
+                    if (!string.IsNullOrWhiteSpace(exe)) exes.Add(exe);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return hints; }
+
+        if (!string.IsNullOrWhiteSpace(prefix) && prefix != "$GAMEDIR") hints.Add(prefix);
+        foreach (string exe in exes)
+        {
+            string path = exe;
+            if (!Path.IsPathRooted(path) && !string.IsNullOrWhiteSpace(prefix) && prefix != "$GAMEDIR")
+                path = Path.Combine(prefix, path);
+            if (!Path.IsPathRooted(path)) continue;
+            hints.Add(path);
+            string? dir = Path.GetDirectoryName(path);
+            for (int i = 0; i < 6 && !string.IsNullOrEmpty(dir); i++)
+            {
+                hints.Add(dir);
+                dir = Path.GetDirectoryName(dir);
+            }
+        }
+        return hints;
+    }
+
+    private static string? Unquote(string value)
+    {
+        if (value.Length >= 2 && ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\'')))
+            return value[1..^1];
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    /// <summary>Any World of Warcraft folder under a Wine drive_c, including different capital letters.</summary>
+    private static void ScanWineDrive(string prefix, Action<string?> addWow)
+    {
+        string driveC = Path.Combine(prefix, "drive_c");
+        if (!Directory.Exists(driveC)) return;
+        ScanWowChildren(driveC, addWow);
+        string[] programDirs;
+        try { programDirs = Directory.GetDirectories(driveC); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        foreach (string dir in programDirs)
+        {
+            string name = Path.GetFileName(dir);
+            if (name.StartsWith("Program Files", StringComparison.OrdinalIgnoreCase))
+                ScanWowChildren(dir, addWow);
+        }
+    }
+
+    private static void ScanWowChildren(string dir, Action<string?> addWow)
+    {
+        string[] children;
+        try { children = Directory.GetDirectories(dir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        foreach (string child in children)
+        {
+            string name = Path.GetFileName(child);
+            if (name.Equals("World of Warcraft", StringComparison.OrdinalIgnoreCase) || LooksLikeWowRoot(child))
+                addWow(child);
+        }
     }
 
     private static void AddHeroic(string home, Action<string?> addPrefix)
